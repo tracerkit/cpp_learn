@@ -1,6 +1,5 @@
 #include <Arduino.h>
 
-
 constexpr uint8_t LED_RED = 15;
 constexpr uint8_t LED_YELLOW = 16;
 constexpr uint8_t BUTTON_EXT_PIN = 21;
@@ -8,6 +7,7 @@ constexpr uint8_t BUTTON_INT_PIN = 0;
 constexpr uint8_t PT_PIN = 4;
 constexpr uint8_t RES = 8;
 constexpr uint32_t FREQ = 5000;
+constexpr uint32_t DEBOUNCE_DELAY_MICROS = 5000;
 
 constexpr uint32_t TURN_OFF = 0;
 constexpr uint32_t TURN_ON = 150;
@@ -16,7 +16,7 @@ enum class LedMode {
   SameTime, OneByOne, TurnOff
 };
 
-LedMode mode;
+volatile LedMode mode;
 
 void blinkSameTime() {
     ledcWrite(LED_YELLOW, TURN_ON);
@@ -40,14 +40,27 @@ void turnOff() {
   ledcWrite(LED_YELLOW, 0);
 }
 
-void onExternalPressed() {
-  Serial.println("External interrupt");
-  mode = LedMode::SameTime;
+bool IRAM_ATTR noDebounce(volatile uint32_t& lastTimePressed) {
+  uint32_t now = esp_timer_get_time();
+  bool noDebounce = (now - lastTimePressed > DEBOUNCE_DELAY_MICROS); 
+  lastTimePressed = now;
+  return noDebounce;
 }
 
-void onInternalPressed() {
-  Serial.println("Internal interrupt");
-  mode = LedMode::OneByOne;
+volatile uint32_t lastTimeExternalPressed;
+
+void IRAM_ATTR onExternalPressed() {
+  if(noDebounce(lastTimeExternalPressed)) {
+    mode = LedMode::SameTime;
+  }
+}
+
+volatile uint32_t lastTimeInternalPressed;
+
+void IRAM_ATTR onInternalPressed() {
+  if(noDebounce(lastTimeInternalPressed)) {
+    mode = LedMode::OneByOne;
+  }
 }
 
 void setup() {
@@ -70,7 +83,7 @@ void setup() {
 
 void loop() {
 
-    Serial.println("MOde is");
+    Serial.println("Mode is");
     Serial.println(static_cast<int>(mode));
     
     switch (mode)
